@@ -182,6 +182,8 @@ def send_reset_email(email, token):
     port = int(os.environ.get("PHISHGUARD_SMTP_PORT", "587"))
     username = os.environ.get("PHISHGUARD_SMTP_USER", "")
     password = os.environ.get("PHISHGUARD_SMTP_PASSWORD", "")
+    if bool(username) != bool(password):
+        raise RuntimeError("Both SMTP username and password must be configured together.")
     app_url = os.environ.get(
         "PHISHGUARD_APP_URL",
         os.environ.get("RENDER_EXTERNAL_URL", "http://127.0.0.1:5500"),
@@ -385,7 +387,7 @@ def forgot_password():
                 "DELETE FROM password_reset_tokens WHERE user_id = ? AND token_hash = ?",
                 (user["id"], token_hash),
             )
-        app.logger.exception("Password reset email delivery failed.")
+        app.logger.warning("Password reset email delivery failed.")
         return api_error("Password reset email is unavailable. Check the SMTP configuration and try again.", 503)
     return jsonify({"message": RESET_MESSAGE})
 

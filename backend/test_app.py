@@ -1,5 +1,6 @@
 import csv
 import io
+import smtplib
 import sqlite3
 import tempfile
 import unittest
@@ -344,6 +345,59 @@ class PhishGuardApiTests(unittest.TestCase):
             )
         self.assertEqual(response.status_code, 503)
         self.assertIn("SMTP", response.get_json()["error"])
+
+    def test_password_reset_email_uses_configured_starttls_smtp(self):
+        smtp_environment = {
+            "PHISHGUARD_SMTP_HOST": "smtp.gmail.com",
+            "PHISHGUARD_SMTP_PORT": "587",
+            "PHISHGUARD_SMTP_USER": "sender@gmail.com",
+            "PHISHGUARD_SMTP_PASSWORD": "test-app-password",
+            "PHISHGUARD_SMTP_FROM": "sender@gmail.com",
+            "PHISHGUARD_SMTP_SSL": "false",
+            "PHISHGUARD_APP_URL": "https://phishguard.example",
+        }
+        with patch.dict("os.environ", smtp_environment), \
+                patch.object(application.smtplib, "SMTP") as smtp_factory:
+            smtp = smtp_factory.return_value.__enter__.return_value
+            application.send_reset_email("person@example.com", "reset-token")
+
+        smtp_factory.assert_called_once_with("smtp.gmail.com", 587, timeout=15)
+        smtp.starttls.assert_called_once_with()
+        smtp.login.assert_called_once_with("sender@gmail.com", "test-app-password")
+        message = smtp.send_message.call_args.args[0]
+        self.assertEqual(message["From"], "sender@gmail.com")
+        self.assertEqual(message["To"], "person@example.com")
+        self.assertIn(
+            "https://phishguard.example/reset-password.html?token=reset-token",
+            message.get_content(),
+        )
+
+    def test_password_reset_email_failure_is_reported_without_logging_credentials(self):
+        self.signup()
+        smtp_environment = {
+            "PHISHGUARD_SMTP_HOST": "smtp.gmail.com",
+            "PHISHGUARD_SMTP_PORT": "587",
+            "PHISHGUARD_SMTP_USER": "sender@gmail.com",
+            "PHISHGUARD_SMTP_PASSWORD": "test-app-password",
+            "PHISHGUARD_SMTP_FROM": "sender@gmail.com",
+            "PHISHGUARD_SMTP_SSL": "false",
+        }
+        with patch.dict("os.environ", smtp_environment), \
+                patch.object(application.smtplib, "SMTP") as smtp_factory:
+            smtp = smtp_factory.return_value.__enter__.return_value
+            smtp.send_message.side_effect = smtplib.SMTPException("test-app-password")
+            with self.assertLogs(application.app.logger, level="WARNING") as captured_logs:
+                response = self.json_request(
+                    self.client, "/api/forgot-password", {"email": "person@example.com"},
+                )
+
+        self.assertEqual(response.status_code, 503)
+        self.assertNotIn("test-app-password", "\n".join(captured_logs.output))
+        with database.get_db() as db:
+            token_count = db.execute(
+                "SELECT COUNT(*) AS count FROM password_reset_tokens"
+            ).fetchone()["count"]
+        self.assertEqual(token_count, 0)
 
     def test_profile_update_and_account_deletion(self):
         self.csrf = self.signup()

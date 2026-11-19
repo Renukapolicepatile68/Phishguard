@@ -15,3 +15,15 @@ services:
         generateValue: true
       - key: DATABASE_URL
         sync: false
+      - key: PHISHGUARD_SMTP_HOST
+        sync: false
+      - key: PHISHGUARD_SMTP_PORT
+        value: "587"
+      - key: PHISHGUARD_SMTP_USER
+        sync: false
+      - key: PHISHGUARD_SMTP_PASSWORD
+        sync: false
+      - key: PHISHGUARD_SMTP_FROM
+        sync: false
+      - key: PHISHGUARD_SMTP_SSL
+        value: "false"
